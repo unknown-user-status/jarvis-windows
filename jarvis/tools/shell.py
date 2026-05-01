@@ -1,21 +1,28 @@
-"""JARVIS Shell Command Execution: runs shell commands safely on macOS with timeout."""
+"""JARVIS Shell Command Execution: runs shell commands safely with platform detection."""
 import asyncio
 import logging
+import platform
 import shlex
 import re
 from typing import Optional
 
 logger = logging.getLogger("jarvis.tools.shell")
 
+IS_WINDOWS = platform.system() == "Windows"
+
 BLOCKED_COMMANDS = [
     "rm -rf /", "rm -rf ~", "rm -rf /*", "mkfs", "dd if=", ":(){:|:&};:",
     "chmod -R 777 /", "sudo rm",
+    # Windows-specific dangerous commands
+    "format c:", "del /f /s /q c:\\", "rmdir /s /q c:\\",
 ]
 
 BLOCKED_POWER_PATTERNS = [
     "shutdown", "reboot", "restart", "halt", "poweroff", "power off",
     "log out", "logout", "pmset sleepnow", "systemsetup", "fdesetup",
     "shut down", "sleep", "osascript",
+    # Windows-specific power commands
+    "shutdown /s", "shutdown /r", "shutdown /h",
 ]
 
 _APPLESCRIPT_POWER_PHRASES = [
@@ -24,6 +31,8 @@ _APPLESCRIPT_POWER_PHRASES = [
 
 SENSITIVE_PREFIXES = [
     "rm ", "sudo ", "kill ", "killall ", "diskutil",
+    # Windows-specific sensitive commands
+    "del ", "rmdir ", "format ", "taskkill /f ",
 ]
 
 
@@ -42,13 +51,23 @@ def is_command_safe(command: str) -> tuple[bool, str]:
                 "JARVIS cannot shut down, restart, or sleep the system."
             )
 
-    if "osascript" in cmd_lower:
-        for phrase in _APPLESCRIPT_POWER_PHRASES:
-            if phrase in cmd_lower:
+    if IS_WINDOWS:
+        # Windows-specific power command checks
+        for win_power_cmd in ["shutdown /s", "shutdown /r", "shutdown /h"]:
+            if win_power_cmd in cmd_lower:
                 return False, (
-                    f"Blocked: AppleScript command contains '{phrase}'. "
+                    f"Blocked: '{win_power_cmd}' would affect the host computer. "
                     "JARVIS cannot shut down, restart, or sleep the system."
                 )
+    else:
+        # macOS-specific checks
+        if "osascript" in cmd_lower:
+            for phrase in _APPLESCRIPT_POWER_PHRASES:
+                if phrase in cmd_lower:
+                    return False, (
+                        f"Blocked: AppleScript command contains '{phrase}'. "
+                        "JARVIS cannot shut down, restart, or sleep the system."
+                    )
 
     for prefix in SENSITIVE_PREFIXES:
         if cmd_lower.startswith(prefix):
@@ -74,13 +93,24 @@ async def run_command(
     logger.info("Executing: %s", command[:200].replace("\n", "\\n").replace("\r", "\\r"))
 
     try:
-        args = shlex.split(command)
-        process = await asyncio.create_subprocess_exec(
-            *args,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            cwd=working_dir,
-        )
+        if IS_WINDOWS:
+            # On Windows, use shell=True for commands that need shell interpretation
+            # Use cmd.exe for Windows commands
+            process = await asyncio.create_subprocess_shell(
+                command,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                cwd=working_dir,
+            )
+        else:
+            # On Unix-like systems, use subprocess_exec with shlex.split
+            args = shlex.split(command)
+            process = await asyncio.create_subprocess_exec(
+                *args,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                cwd=working_dir,
+            )
 
         try:
             stdout, stderr = await asyncio.wait_for(
@@ -125,12 +155,19 @@ async def run_command_background(command: str) -> str:
     logger.info("Starting background command: %s", command[:200])
 
     try:
-        args = shlex.split(command)
-        process = await asyncio.create_subprocess_exec(
-            *args,
-            stdout=asyncio.subprocess.DEVNULL,
-            stderr=asyncio.subprocess.DEVNULL,
-        )
+        if IS_WINDOWS:
+            process = await asyncio.create_subprocess_shell(
+                command,
+                stdout=asyncio.subprocess.DEVNULL,
+                stderr=asyncio.subprocess.DEVNULL,
+            )
+        else:
+            args = shlex.split(command)
+            process = await asyncio.create_subprocess_exec(
+                *args,
+                stdout=asyncio.subprocess.DEVNULL,
+                stderr=asyncio.subprocess.DEVNULL,
+            )
         return f"Started in background (PID: {process.pid})."
     except Exception as e:
         return f"Error starting background command: {e}"

@@ -144,9 +144,16 @@ class JarvisLLM:
             models = resp.json().get("models", [])
             model_names = [m.get("name", "") for m in models]
             base_model = settings.OLLAMA_MODEL.split(":")[0]
+            
+            logger.debug(f"Ollama models available: {model_names}")
+            logger.debug(f"Looking for base model: {base_model}")
+            logger.debug(f"Configured model: {settings.OLLAMA_MODEL}")
+            
             available = any(base_model in name for name in model_names)
             if available:
                 logger.info("Ollama health check passed (model: %s).", settings.OLLAMA_MODEL)
+            else:
+                logger.warning(f"Ollama model '{settings.OLLAMA_MODEL}' not found. Available: {model_names}")
             return available
         except httpx.ConnectError:
             logger.debug("Ollama not reachable at %s.", self._ollama_base_url)

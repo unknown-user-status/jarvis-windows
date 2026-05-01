@@ -40,3 +40,8 @@ pycookiecheat>=0.8.0
 # Utilities
 python-dotenv>=1.0.0
 pyyaml>=6.0.0
+
+# Windows-specific (optional, for Windows)
+pywin32>=306; sys_platform == 'win32'
+pyttsx3>=2.90; sys_platform == 'win32'
+pillow>=10.0.0

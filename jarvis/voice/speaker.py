@@ -1,7 +1,8 @@
-"""JARVIS Voice Speaker: text-to-speech output using Kokoro TTS, Piper, or Edge TTS."""
+"""JARVIS Voice Speaker: text-to-speech output with platform support."""
 import asyncio
 import base64
 import logging
+import platform
 import subprocess
 import tempfile
 import wave
@@ -11,6 +12,8 @@ from typing import Callable, Optional
 from jarvis.config import settings
 
 logger = logging.getLogger("jarvis.voice.speaker")
+
+IS_WINDOWS = platform.system() == "Windows"
 
 try:
     import kokoro
@@ -65,6 +68,11 @@ class VoiceSpeaker:
             logger.info("Edge TTS initialized.")
             return True
 
+        if IS_WINDOWS and self._check_windows_sapi():
+            self._backend = "windows_sapi"
+            logger.info("Using Windows SAPI for TTS.")
+            return True
+
         if self._check_macos_say():
             self._backend = "macos_say"
             logger.info("Using macOS 'say' command for TTS.")
@@ -78,6 +86,18 @@ class VoiceSpeaker:
         try:
             result = subprocess.run(["which", "say"], capture_output=True, text=True)
             return result.returncode == 0
+        except Exception:
+            return False
+
+    def _check_windows_sapi(self) -> bool:
+        """Check if Windows SAPI is available via pyttsx3."""
+        if not HAS_PYTTSX3:
+            return False
+        try:
+            import pyttsx3
+            engine = pyttsx3.init()
+            engine.stop()
+            return True
         except Exception:
             return False
 
@@ -228,13 +248,18 @@ class VoiceSpeaker:
                 await self._speak_kokoro(text)
             elif self._backend == "edge":
                 await self._speak_edge(text)
+            elif self._backend == "windows_sapi":
+                await self._speak_windows(text)
             elif self._backend == "macos_say":
                 await self._speak_macos(text)
             else:
                 logger.error("No TTS backend configured.")
         except Exception as e:
             logger.error("TTS error (%s): %s", self._backend, e)
-            if self._backend != "macos_say" and self._check_macos_say():
+            if IS_WINDOWS and self._check_windows_sapi():
+                logger.info("Falling back to Windows SAPI.")
+                await self._speak_windows(text)
+            elif self._backend != "macos_say" and self._check_macos_say():
                 logger.info("Falling back to macOS 'say' command.")
                 await self._speak_macos(text)
         finally:
@@ -512,15 +537,59 @@ class VoiceSpeaker:
             except FileNotFoundError:
                 logger.error("No audio player found (afplay or ffplay).")
 
+    async def _speak_windows(self, text: str):
+        """Speak using Windows SAPI via pyttsx3."""
+        try:
+            import pyttsx3
+
+            def speak_sync():
+                engine = pyttsx3.init()
+                # Set voice properties for a more JARVIS-like sound
+                voices = engine.getProperty('voices')
+                if voices:
+                    # Try to find a British English voice
+                    for voice in voices:
+                        if 'en-GB' in voice.id.lower() or 'british' in voice.name.lower():
+                            engine.setProperty('voice', voice.id)
+                            break
+                    else:
+                        # Fallback to first English voice
+                        for voice in voices:
+                            if 'en' in voice.id.lower():
+                                engine.setProperty('voice', voice.id)
+                                break
+
+                # Set rate and volume
+                engine.setProperty('rate', 150)  # Speed
+                engine.setProperty('volume', 0.9)  # Volume
+
+                engine.say(text)
+                engine.runAndWait()
+
+            # Run pyttsx3 in a thread to avoid blocking
+            import threading
+            thread = threading.Thread(target=speak_sync)
+            thread.start()
+            thread.join(timeout=30.0)
+
+        except Exception as e:
+            logger.error("Windows SAPI error: %s", e)
+            raise
+
     def stop_speaking(self):
         """Stop any current speech output."""
         try:
-            subprocess.run(
-                ["killall", "say"], capture_output=True, timeout=2
-            )
-            subprocess.run(
-                ["killall", "afplay"], capture_output=True, timeout=2
-            )
+            if IS_WINDOWS:
+                # Windows doesn't have a simple killall equivalent for SAPI
+                # pyttsx3 doesn't support stopping mid-speech easily
+                pass
+            else:
+                subprocess.run(
+                    ["killall", "say"], capture_output=True, timeout=2
+                )
+                subprocess.run(
+                    ["killall", "afplay"], capture_output=True, timeout=2
+                )
         except Exception:
             pass
 

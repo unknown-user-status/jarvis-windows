@@ -8,6 +8,7 @@ The TOOL_REGISTRY maps tool names to their async callable implementations.
 The TOOL_SCHEMAS list is passed directly to Claude's API.
 """
 import logging
+import platform
 from jarvis.tools import mac_control, shell, filesystem, screen, web_search, web_browse
 from jarvis.tools import browser_agent, claude_code, chrome_extension, calendar_email, weather, notes_access
 from jarvis.core import profile
@@ -17,6 +18,15 @@ from jarvis.core import proactive as _proactive_module
 from jarvis.agent import coordinator as _coordinator_module
 
 logger = logging.getLogger("jarvis.agent.tools_schema")
+
+IS_WINDOWS = platform.system() == "Windows"
+
+# Import Windows tools if on Windows
+if IS_WINDOWS:
+    from jarvis.tools import win_control, outlook_integration
+else:
+    win_control = None
+    outlook_integration = None
 
 async def _chrome_extension_status() -> str:
     """Check if the Chrome extension is connected."""
@@ -2132,106 +2142,210 @@ TOOL_SCHEMAS = [
 ]
 
 
-TOOL_REGISTRY = {
-    "open_application": mac_control.open_application,
-    "close_application": mac_control.close_application,
-    "get_running_applications": mac_control.get_running_applications,
-    "get_frontmost_application": mac_control.get_frontmost_application,
-    "open_url": mac_control.open_url,
-    "open_url_in_browser": mac_control.open_url_in_browser,
-    "search_in_browser": mac_control.search_in_browser,
-    "get_system_info": mac_control.get_system_info,
-    "get_battery_status": mac_control.get_battery_status,
-    "set_volume": mac_control.set_volume,
-    "set_brightness": mac_control.set_brightness,
-    "send_notification": mac_control.send_notification,
-    "get_clipboard": mac_control.get_clipboard,
-    "set_clipboard": mac_control.set_clipboard,
-    "paste_to_app": mac_control.paste_to_app,
-    "write_to_app": mac_control.write_to_app,
-    # File system
-    "list_directory": filesystem.list_directory,
-    "read_file": filesystem.read_file,
-    "write_file": filesystem.write_file,
-    "search_files": filesystem.search_files,
-    "move_file": filesystem.move_file,
-    "copy_file": filesystem.copy_file,
-    "create_directory": filesystem.create_directory,
-    "get_file_info": filesystem.get_file_info,
-    "open_file": mac_control.open_file,
-    # Screen
-    "capture_screen": screen.capture_screen,
-    "read_screen_text": screen.read_screen_text,
-    "analyze_screen": screen.analyze_screen,
-    # Shell
-    "run_command": shell.run_command,
-    # Web search
-    "search_web": web_search.search_web,
-    "search_news": web_search.search_news,
-    "search_and_read": web_search.search_and_read,
-    # Weather
-    "get_weather": weather.get_weather,
-    # Web page reading
-    "fetch_page_text": web_browse.fetch_page_text,
-    "fetch_page_links": web_browse.fetch_page_links,
-    # Browser automation (Claude Computer Use + Playwright)
-    "browse_web": browser_agent.browse_web,
-    "browser_navigate": browser_agent.browser_navigate,
-    "browser_screenshot": browser_agent.browser_screenshot,
-    "get_browser_state": browser_agent.get_browser_state,
-    "browser_switch_tab": browser_agent.browser_switch_tab,
-    "browser_upload_file": browser_agent.browser_upload_file,
-    "sync_browser_sessions": browser_agent.sync_browser_sessions,
-    "close_browser": browser_agent.close_browser,
-    # Claude Code (development tasks)
-    "run_claude_code": claude_code.run_claude_code,
-    "run_terminal_command_smart": claude_code.run_terminal_command,
-    "scaffold_project": claude_code.scaffold_project,
-    # Chrome Extension (direct DOM browser control)
-    "chrome_navigate": chrome_extension.chrome_navigate,
-    "chrome_click": chrome_extension.chrome_click,
-    "chrome_type": chrome_extension.chrome_type,
-    "chrome_read_page": chrome_extension.chrome_read_page,
-    "chrome_find_elements": chrome_extension.chrome_find_elements,
-    "chrome_screenshot": chrome_extension.chrome_screenshot,
-    "chrome_get_tabs": chrome_extension.chrome_get_tabs,
-    "chrome_execute_js": chrome_extension.chrome_execute_js,
-    "chrome_fill_form": chrome_extension.chrome_fill_form,
-    "chrome_scroll": chrome_extension.chrome_scroll,
-    "chrome_extension_status": _chrome_extension_status,
-    # User Profile
-    "get_user_profile": profile.get_user_profile,
-    "update_user_profile": profile.update_user_profile,
-    "get_user_preference": profile.get_user_preference,
-    "add_user_note": profile.add_user_note,
-    # Task Plan Management
-    "get_plan_status": _get_plan_status,
-    "get_plan_history": _get_plan_history,
-    "cancel_active_plan": _cancel_active_plan,
-    # Learning Loop
-    "get_learning_insights": _get_learning_insights,
-    "get_tool_reliability": _get_tool_reliability,
-    # Calendar.app
-    "get_upcoming_events": calendar_email.get_upcoming_events,
-    "create_calendar_event": calendar_email.create_calendar_event,
-    "get_calendar_list": calendar_email.get_calendar_list,
-    "search_calendar_events": calendar_email.search_calendar_events,
-    # Mail.app
-    "get_recent_emails": calendar_email.get_recent_emails,
-    "get_unread_count": calendar_email.get_unread_count,
-    "send_email": calendar_email.send_email,
-    "search_emails": calendar_email.search_emails,
-    "read_email": calendar_email.read_email,
-    # Proactive Suggestions
-    "get_proactive_status": _get_proactive_status,
-    "set_proactive_setting": _set_proactive_setting,
-    # Multi-Agent Coordinator
-    "get_agent_status": _get_agent_status,
-    "get_active_agents": _get_active_agents,
-    # System Health
-    "get_system_health": _get_system_health,
-    # Performance (Phase 6.2)
-    "get_perf_stats": _get_perf_stats,
+# Platform-specific tool registry
+if IS_WINDOWS and win_control:
+    TOOL_REGISTRY = {
+        # Windows system control
+        "open_application": win_control.open_application,
+        "close_application": win_control.close_application,
+        "get_running_applications": win_control.list_running_applications,
+        "get_system_info": win_control.get_system_info,
+        "get_battery_status": win_control.get_battery_status,
+        "set_volume": win_control.set_volume,
+        "get_volume": win_control.get_volume,
+        "set_brightness": win_control.set_brightness,
+        "send_notification": win_control.show_notification,
+        "get_clipboard": win_control.get_clipboard_text,
+        "set_clipboard": win_control.set_clipboard_text,
+        "get_cpu_usage": win_control.get_cpu_usage,
+        "get_memory_usage": win_control.get_memory_usage,
+        "get_disk_usage": win_control.get_disk_usage,
+        "get_network_info": win_control.get_network_info,
+        "get_process_list": win_control.get_process_list,
+        "kill_process": win_control.kill_process_by_name,
+        "empty_recycle_bin": win_control.empty_recycle_bin,
+        "get_wifi_status": win_control.get_wifi_status,
+        "list_installed_programs": win_control.list_installed_programs,
+        "get_uptime": win_control.get_uptime,
+        # Outlook integration (Windows)
+        "get_upcoming_events": outlook_integration.get_upcoming_events,
+        "create_calendar_event": outlook_integration.create_calendar_event,
+        "get_recent_emails": outlook_integration.get_recent_emails,
+        "get_unread_count": outlook_integration.get_unread_count,
+        "search_emails": outlook_integration.search_emails,
+        "send_email": outlook_integration.send_email,
+        # File system (cross-platform)
+        "list_directory": filesystem.list_directory,
+        "read_file": filesystem.read_file,
+        "write_file": filesystem.write_file,
+        "search_files": filesystem.search_files,
+        "move_file": filesystem.move_file,
+        "copy_file": filesystem.copy_file,
+        "create_directory": filesystem.create_directory,
+        "get_file_info": filesystem.get_file_info,
+        # Screen (cross-platform with Windows support)
+        "capture_screen": screen.capture_screen,
+        "read_screen_text": screen.read_screen_text,
+        "analyze_screen": screen.analyze_screen,
+        # Shell (cross-platform with Windows support)
+        "run_command": shell.run_command,
+        "run_command_background": shell.run_command_background,
+        # Web search (cross-platform)
+        "search_web": web_search.search_web,
+        "search_news": web_search.search_news,
+        "search_and_read": web_search.search_and_read,
+        # Weather (cross-platform)
+        "get_weather": weather.get_weather,
+        # Web page reading (cross-platform)
+        "fetch_page_text": web_browse.fetch_page_text,
+        "fetch_page_links": web_browse.fetch_page_links,
+        # Browser automation (cross-platform)
+        "browse_web": browser_agent.browse_web,
+        "browser_navigate": browser_agent.browser_navigate,
+        "browser_screenshot": browser_agent.browser_screenshot,
+        "get_browser_state": browser_agent.get_browser_state,
+        "browser_switch_tab": browser_agent.browser_switch_tab,
+        "browser_upload_file": browser_agent.browser_upload_file,
+        "sync_browser_sessions": browser_agent.sync_browser_sessions,
+        "close_browser": browser_agent.close_browser,
+        # Claude Code (cross-platform)
+        "run_claude_code": claude_code.run_claude_code,
+        "run_terminal_command_smart": claude_code.run_terminal_command,
+        "scaffold_project": claude_code.scaffold_project,
+        # Chrome Extension (cross-platform)
+        "chrome_navigate": chrome_extension.chrome_navigate,
+        "chrome_click": chrome_extension.chrome_click,
+        "chrome_type": chrome_extension.chrome_type,
+        "chrome_read_page": chrome_extension.chrome_read_page,
+        "chrome_find_elements": chrome_extension.chrome_find_elements,
+        "chrome_screenshot": chrome_extension.chrome_screenshot,
+        "chrome_get_tabs": chrome_extension.chrome_get_tabs,
+        "chrome_execute_js": chrome_extension.chrome_execute_js,
+        "chrome_fill_form": chrome_extension.chrome_fill_form,
+        "chrome_scroll": chrome_extension.chrome_scroll,
+        "chrome_extension_status": _chrome_extension_status,
+        # User Profile (cross-platform)
+        "get_user_profile": profile.get_user_profile,
+        "update_user_profile": profile.update_user_profile,
+        "get_user_preference": profile.get_user_preference,
+        "add_user_note": profile.add_user_note,
+        # Task Plan Management (cross-platform)
+        "get_plan_status": _get_plan_status,
+        "get_plan_history": _get_plan_history,
+        "cancel_active_plan": _cancel_active_plan,
+        # Learning Loop (cross-platform)
+        "get_learning_insights": _get_learning_insights,
+        "get_tool_reliability": _get_tool_reliability,
+        # Multi-Agent Coordinator (cross-platform)
+        "get_agent_status": _get_agent_status,
+        "get_active_agents": _get_active_agents,
+        # System Health (cross-platform)
+        "get_system_health": _get_system_health,
+        # Performance (cross-platform)
+        "get_perf_stats": _get_perf_stats,
+    }
+else:
+    # macOS tool registry (original)
+    TOOL_REGISTRY = {
+        "open_application": mac_control.open_application,
+        "close_application": mac_control.close_application,
+        "get_running_applications": mac_control.get_running_applications,
+        "get_frontmost_application": mac_control.get_frontmost_application,
+        "open_url": mac_control.open_url,
+        "open_url_in_browser": mac_control.open_url_in_browser,
+        "search_in_browser": mac_control.search_in_browser,
+        "get_system_info": mac_control.get_system_info,
+        "get_battery_status": mac_control.get_battery_status,
+        "set_volume": mac_control.set_volume,
+        "set_brightness": mac_control.set_brightness,
+        "send_notification": mac_control.send_notification,
+        "get_clipboard": mac_control.get_clipboard,
+        "set_clipboard": mac_control.set_clipboard,
+        "paste_to_app": mac_control.paste_to_app,
+        "write_to_app": mac_control.write_to_app,
+        # File system
+        "list_directory": filesystem.list_directory,
+        "read_file": filesystem.read_file,
+        "write_file": filesystem.write_file,
+        "search_files": filesystem.search_files,
+        "move_file": filesystem.move_file,
+        "copy_file": filesystem.copy_file,
+        "create_directory": filesystem.create_directory,
+        "get_file_info": filesystem.get_file_info,
+        "open_file": mac_control.open_file,
+        # Screen
+        "capture_screen": screen.capture_screen,
+        "read_screen_text": screen.read_screen_text,
+        "analyze_screen": screen.analyze_screen,
+        # Shell
+        "run_command": shell.run_command,
+        # Web search
+        "search_web": web_search.search_web,
+        "search_news": web_search.search_news,
+        "search_and_read": web_search.search_and_read,
+        # Weather
+        "get_weather": weather.get_weather,
+        # Web page reading
+        "fetch_page_text": web_browse.fetch_page_text,
+        "fetch_page_links": web_browse.fetch_page_links,
+        # Browser automation (Claude Computer Use + Playwright)
+        "browse_web": browser_agent.browse_web,
+        "browser_navigate": browser_agent.browser_navigate,
+        "browser_screenshot": browser_agent.browser_screenshot,
+        "get_browser_state": browser_agent.get_browser_state,
+        "browser_switch_tab": browser_agent.browser_switch_tab,
+        "browser_upload_file": browser_agent.browser_upload_file,
+        "sync_browser_sessions": browser_agent.sync_browser_sessions,
+        "close_browser": browser_agent.close_browser,
+        # Claude Code (development tasks)
+        "run_claude_code": claude_code.run_claude_code,
+        "run_terminal_command_smart": claude_code.run_terminal_command,
+        "scaffold_project": claude_code.scaffold_project,
+        # Chrome Extension (direct DOM browser control)
+        "chrome_navigate": chrome_extension.chrome_navigate,
+        "chrome_click": chrome_extension.chrome_click,
+        "chrome_type": chrome_extension.chrome_type,
+        "chrome_read_page": chrome_extension.chrome_read_page,
+        "chrome_find_elements": chrome_extension.chrome_find_elements,
+        "chrome_screenshot": chrome_extension.chrome_screenshot,
+        "chrome_get_tabs": chrome_extension.chrome_get_tabs,
+        "chrome_execute_js": chrome_extension.chrome_execute_js,
+        "chrome_fill_form": chrome_extension.chrome_fill_form,
+        "chrome_scroll": chrome_extension.chrome_scroll,
+        "chrome_extension_status": _chrome_extension_status,
+        # User Profile
+        "get_user_profile": profile.get_user_profile,
+        "update_user_profile": profile.update_user_profile,
+        "get_user_preference": profile.get_user_preference,
+        "add_user_note": profile.add_user_note,
+        # Task Plan Management
+        "get_plan_status": _get_plan_status,
+        "get_plan_history": _get_plan_history,
+        "cancel_active_plan": _cancel_active_plan,
+        # Learning Loop
+        "get_learning_insights": _get_learning_insights,
+        "get_tool_reliability": _get_tool_reliability,
+        # Calendar.app
+        "get_upcoming_events": calendar_email.get_upcoming_events,
+        "create_calendar_event": calendar_email.create_calendar_event,
+        "get_calendar_list": calendar_email.get_calendar_list,
+        "search_calendar_events": calendar_email.search_calendar_events,
+        # Mail.app
+        "get_recent_emails": calendar_email.get_recent_emails,
+        "get_unread_count": calendar_email.get_unread_count,
+        "send_email": calendar_email.send_email,
+        "search_emails": calendar_email.search_emails,
+        "read_email": calendar_email.read_email,
+        # Proactive Suggestions
+        "get_proactive_status": _get_proactive_status,
+        "set_proactive_setting": _set_proactive_setting,
+        # Multi-Agent Coordinator
+        "get_agent_status": _get_agent_status,
+        "get_active_agents": _get_active_agents,
+        # System Health
+        "get_system_health": _get_system_health,
+        # Performance (Phase 6.2)
+        "get_perf_stats": _get_perf_stats,
     "get_cache_stats": _get_cache_stats,
     "clear_cache": _clear_cache,
     # Memory Management (Phase 6.3)

@@ -1,12 +1,15 @@
-"""JARVIS Screen Tools: screen capture and OCR using screencapture and Vision framework."""
+"""JARVIS Screen Tools: screen capture and OCR with platform support."""
 import asyncio
 import logging
+import platform
 import subprocess
 import tempfile
 from pathlib import Path
 from typing import Optional
 
 logger = logging.getLogger("jarvis.tools.screen")
+
+IS_WINDOWS = platform.system() == "Windows"
 
 
 async def capture_screen(output_path: Optional[str] = None, region: Optional[str] = None) -> str:
@@ -15,25 +18,65 @@ async def capture_screen(output_path: Optional[str] = None, region: Optional[str
         output_path = tempfile.mktemp(suffix=".png")
 
     try:
-        cmd = ["screencapture", "-x"]
+        if IS_WINDOWS:
+            # Use PIL for Windows screenshots
+            try:
+                from PIL import ImageGrab
 
-        if region:
-            cmd.extend(["-R", region])
+                if region:
+                    # Parse region format "x,y,width,height"
+                    coords = [int(x) for x in region.split(",")]
+                    if len(coords) == 4:
+                        bbox = (coords[0], coords[1], coords[0] + coords[2], coords[1] + coords[3])
+                        screenshot = ImageGrab.grab(bbox=bbox)
+                    else:
+                        screenshot = ImageGrab.grab()
+                else:
+                    screenshot = ImageGrab.grab()
 
-        cmd.append(output_path)
+                screenshot.save(output_path, "PNG")
+                logger.info("Screenshot saved: %s", output_path)
+                return output_path
+            except ImportError:
+                # Fallback to PowerShell
+                if region:
+                    cmd = f"powershell -Command \"Add-Type -AssemblyName System.Windows.Forms; [Windows.Forms.Screen]::PrimaryScreen.Bounds; $bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $bmp = New-Object System.Drawing.Bitmap $bounds.width, $bounds.height; $graphics = [System.Drawing.Graphics]::FromImage($bmp); $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.size); $bmp.Save('{output_path}'); $graphics.Dispose(); $bmp.Dispose()\""
+                else:
+                    cmd = f"powershell -Command \"Add-Type -AssemblyName System.Windows.Forms; [Windows.Forms.Screen]::PrimaryScreen.Bounds; $bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $bmp = New-Object System.Drawing.Bitmap $bounds.width, $bounds.height; $graphics = [System.Drawing.Graphics]::FromImage($bmp); $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.size); $bmp.Save('{output_path}'); $graphics.Dispose(); $bmp.Dispose()\""
 
-        process = await asyncio.create_subprocess_exec(
-            *cmd,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-        await process.communicate()
+                process = await asyncio.create_subprocess_shell(
+                    cmd,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                )
+                await process.communicate()
 
-        if Path(output_path).exists():
-            logger.info("Screenshot saved: %s", output_path)
-            return output_path
+                if Path(output_path).exists():
+                    logger.info("Screenshot saved: %s", output_path)
+                    return output_path
+                else:
+                    return "Error: screenshot was not created."
         else:
-            return "Error: screenshot was not created."
+            # macOS screencapture
+            cmd = ["screencapture", "-x"]
+
+            if region:
+                cmd.extend(["-R", region])
+
+            cmd.append(output_path)
+
+            process = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            await process.communicate()
+
+            if Path(output_path).exists():
+                logger.info("Screenshot saved: %s", output_path)
+                return output_path
+            else:
+                return "Error: screenshot was not created."
     except Exception as e:
         return f"Error capturing screen: {e}"
 
@@ -126,11 +169,45 @@ async def _ocr_with_vision_framework(image_path: str) -> Optional[str]:
 async def _ocr_with_tesseract(image_path: str) -> Optional[str]:
     """Fallback OCR using Tesseract."""
     try:
-        process = await asyncio.create_subprocess_exec(
-            "tesseract", image_path, "stdout",
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
+        if IS_WINDOWS:
+            # Try common Windows Tesseract paths
+            tesseract_paths = [
+                "tesseract",
+                r"C:\Program Files\Tesseract-OCR\tesseract.exe",
+                r"C:\Program Files (x86)\Tesseract-OCR\tesseract.exe",
+                r"C:\Users\USER\AppData\Local\Programs\Tesseract-OCR\tesseract.exe",
+            ]
+            tesseract_exe = None
+            for path in tesseract_paths:
+                try:
+                    process = await asyncio.create_subprocess_exec(
+                        path, "--version",
+                        stdout=asyncio.subprocess.PIPE,
+                        stderr=asyncio.subprocess.PIPE,
+                    )
+                    await process.communicate()
+                    if process.returncode == 0:
+                        tesseract_exe = path
+                        break
+                except Exception:
+                    continue
+
+            if not tesseract_exe:
+                logger.debug("Tesseract not found on system")
+                return None
+
+            process = await asyncio.create_subprocess_exec(
+                tesseract_exe, image_path, "stdout",
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+        else:
+            process = await asyncio.create_subprocess_exec(
+                "tesseract", image_path, "stdout",
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+
         stdout, _ = await process.communicate()
 
         if process.returncode == 0:
@@ -214,19 +291,38 @@ async def analyze_screen(question: Optional[str] = None) -> str:
 async def get_screen_size() -> str:
     """Get the current screen resolution."""
     try:
-        process = await asyncio.create_subprocess_exec(
-            "system_profiler", "SPDisplaysDataType",
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-        stdout, _ = await process.communicate()
-        output = stdout.decode()
+        if IS_WINDOWS:
+            try:
+                from PIL import ImageGrab
+                screen = ImageGrab.grab()
+                width, height = screen.size
+                return f"Resolution: {width}x{height}"
+            except ImportError:
+                # Fallback to PowerShell
+                cmd = "powershell -Command \"Add-Type -AssemblyName System.Windows.Forms; [Windows.Forms.Screen]::PrimaryScreen.Bounds\""
+                process = await asyncio.create_subprocess_shell(
+                    cmd,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                )
+                stdout, _ = await process.communicate()
+                output = stdout.decode().strip()
+                return output or "Could not determine screen resolution."
+        else:
+            # macOS
+            process = await asyncio.create_subprocess_exec(
+                "system_profiler", "SPDisplaysDataType",
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            stdout, _ = await process.communicate()
+            output = stdout.decode()
 
-        # Extract resolution
-        for line in output.split("\n"):
-            if "Resolution" in line:
-                return line.strip()
+            # Extract resolution
+            for line in output.split("\n"):
+                if "Resolution" in line:
+                    return line.strip()
 
-        return "Could not determine screen resolution."
+            return "Could not determine screen resolution."
     except Exception as e:
         return f"Error: {e}"
